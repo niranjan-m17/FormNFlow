@@ -1,9 +1,128 @@
-<script>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Histories Dashboard</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-[#0f172a] text-slate-100 h-screen overflow-hidden flex">
+
+    <div class="w-80 border-r border-slate-700 flex flex-col bg-[#111827]">
+        <div class="p-4 border-b border-slate-700 flex justify-between items-center bg-[#1f2937]">
+            <h1 class="font-bold text-lg flex items-center gap-2 text-emerald-400">
+                <i data-lucide="message-square" class="w-6 h-6"></i>
+                Chat Histories
+            </h1>
+            <div class="text-xs px-2 py-1 bg-emerald-500/10 text-emerald-500 rounded border border-emerald-500/20">
+                Online
+            </div>
+        </div>
+
+        <div class="p-4">
+            <div class="relative group">
+                <i data-lucide="search" class="absolute left-3 top-2.5 text-slate-500 w-4 h-4"></i>
+                <input 
+                    type="text" 
+                    id="searchInput"
+                    placeholder="Search session ID..." 
+                    class="w-full bg-[#111827] border border-slate-700 rounded-lg py-2 pl-9 pr-4 text-sm focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 text-slate-200 placeholder-slate-600 transition-all shadow-sm"
+                >
+            </div>
+        </div>
+
+        <div id="sessionList" class="flex-1 overflow-y-auto">
+            <div class="p-4 text-center text-slate-500 text-sm">Connecting to database...</div>
+        </div>
+    </div>
+
+    <div class="flex-1 flex flex-col bg-[#0f172a] relative">
+        
+        <div id="chatHeader" class="hidden h-16 border-b border-slate-700 flex items-center justify-between px-6 bg-[#111827] shadow-sm z-10">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-gradient-to-br from-slate-700 to-slate-600 flex items-center justify-center text-slate-300 shadow-inner">
+                    <i data-lucide="user" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h2 id="headerSessionId" class="font-semibold text-sm text-white font-mono tracking-tight">Session ID</h2>
+                    <div class="flex items-center gap-1.5">
+                        <span class="relative flex h-2 w-2">
+                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                        </span>
+                        <span class="text-xs text-emerald-400 font-medium">Active Visitor</span>
+                    </div>
+                </div>
+            </div>
+            <div class="flex gap-4 text-slate-400">
+                <div class="p-2 hover:bg-slate-800 rounded-full cursor-pointer transition-colors" title="Call User">
+                    <i data-lucide="phone" class="w-5 h-5"></i>
+                </div>
+                <div class="p-2 hover:bg-slate-800 rounded-full cursor-pointer transition-colors" title="Video Call">
+                    <i data-lucide="video" class="w-5 h-5"></i>
+                </div>
+                <div class="p-2 hover:bg-slate-800 rounded-full cursor-pointer transition-colors" title="Options">
+                    <i data-lucide="more-horizontal" class="w-5 h-5"></i>
+                </div>
+            </div>
+        </div>
+
+        <div id="emptyState" class="flex-1 flex flex-col items-center justify-center text-slate-500 select-none bg-[#0f172a]">
+            <div class="w-24 h-24 bg-[#1e293b] rounded-full flex items-center justify-center mb-6 shadow-lg">
+                <i data-lucide="message-square" class="w-10 h-10 opacity-40 text-emerald-500"></i>
+            </div>
+            <h3 class="text-lg font-semibold text-slate-300 mb-2">Ready to Chat</h3>
+            <p class="text-sm opacity-60">Select a conversation from the sidebar to view details</p>
+        </div>
+
+        <div id="messagesContainer" class="hidden flex-1 overflow-y-auto p-4 space-y-3 bg-[#0f172a] pb-24">
+            </div>
+
+        <div id="inputArea" class="hidden p-4 bg-[#111827] border-t border-slate-700 absolute bottom-0 w-full">
+            <div class="max-w-4xl mx-auto relative">
+                <input 
+                    disabled
+                    placeholder="This is a read-only viewer for now..." 
+                    class="w-full bg-[#1f2937] text-slate-400 text-sm rounded-xl pl-4 pr-12 py-3.5 border border-slate-700 focus:outline-none cursor-not-allowed opacity-70"
+                >
+                <button disabled class="absolute right-2 top-2 p-1.5 bg-slate-700 rounded-lg text-slate-400 opacity-50 cursor-not-allowed">
+                    <i data-lucide="send" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
         // --- CONFIGURATION ---
         // 🔴 Variables will be loaded dynamically from Vercel
         let SUPABASE_URL = null;
         let SUPABASE_KEY = null;
         
+        // Ensure this matches your Supabase table name exactly
         const TABLE_NAME = 'n8n_chat_histories'; 
 
         // --- STATE ---
@@ -17,20 +136,28 @@
         let sbClient = null;
 
         async function init() {
+            // Load icons immediately so the UI looks good
             lucide.createIcons();
             const sessionList = document.getElementById('sessionList');
 
             try {
                 // 🟢 STEP 1: Fetch Credentials securely from our Vercel API
+                console.log("Fetching secrets...");
                 const response = await fetch('/api/secrets');
                 
                 if (!response.ok) {
-                    throw new Error('Failed to load credentials');
+                    throw new Error(`Failed to load credentials: ${response.status} ${response.statusText}`);
                 }
 
                 const keys = await response.json();
+                console.log("Secrets loaded."); // Debug log
+
                 SUPABASE_URL = keys.SUPABASE_URL;
                 SUPABASE_KEY = keys.SUPABASE_KEY;
+
+                if (!SUPABASE_URL || !SUPABASE_KEY) {
+                    throw new Error("Credentials are missing in Vercel settings.");
+                }
 
                 // Initialize Client
                 const { createClient } = window.supabase;
@@ -43,18 +170,24 @@
                 subscribeToChanges();
 
                 // 4. Setup Search Listener
-                document.getElementById('searchInput').addEventListener('input', (e) => {
-                    state.searchTerm = e.target.value.toLowerCase();
-                    renderSidebar();
-                });
+                const searchInput = document.getElementById('searchInput');
+                if (searchInput) {
+                    searchInput.addEventListener('input', (e) => {
+                        state.searchTerm = e.target.value.toLowerCase();
+                        renderSidebar();
+                    });
+                }
 
             } catch (err) {
                 console.error("Initialization Error:", err);
-                sessionList.innerHTML = `
-                    <div class="p-6 text-center text-red-400 text-sm border border-red-900/50 m-4 rounded bg-red-900/10">
-                        <strong>Connection Failed</strong><br>
-                        Could not load secure keys. Check Vercel Environment Variables.
-                    </div>`;
+                // Display error clearly on the screen
+                if (sessionList) {
+                    sessionList.innerHTML = `
+                        <div class="p-6 text-center text-red-400 text-sm border border-red-900/50 m-4 rounded bg-red-900/10">
+                            <strong>Connection Failed</strong><br>
+                            ${err.message}
+                        </div>`;
+                }
             }
         }
 
@@ -63,11 +196,12 @@
             const { data, error } = await sbClient
                 .from(TABLE_NAME)
                 .select('*')
-                .order('id', { ascending: true });
+                .order('id', { ascending: true }); // Ensure messages are in order
 
             if (error) {
                 console.error('Error fetching data:', error);
-                document.getElementById('sessionList').innerHTML = '<div class="p-4 text-center text-red-400 text-sm">Failed to load data.</div>';
+                const list = document.getElementById('sessionList');
+                if(list) list.innerHTML = '<div class="p-4 text-center text-red-400 text-sm">Failed to load data.</div>';
                 return;
             }
 
@@ -81,12 +215,14 @@
             sbClient
                 .channel('public:' + TABLE_NAME)
                 .on('postgres_changes', { event: 'INSERT', schema: 'public', table: TABLE_NAME }, (payload) => {
-                    // console.log('New message received!', payload.new); // Optional: Comment out for cleaner logs
+                    // console.log('New message received!', payload.new);
                     state.rawData.push(payload.new);
                     
+                    // Refresh UI
                     processData();
                     renderSidebar();
                     
+                    // If viewing this session, update chat area immediately
                     if (state.activeSessionId === payload.new.session_id) {
                         renderChat(state.activeSessionId);
                     }
@@ -104,23 +240,29 @@
                     grouped[sId] = {
                         sessionId: sId,
                         messages: [],
-                        lastActive: row.created_at,
+                        lastActive: row.created_at, // Use created_at timestamp
                         preview: ''
                     };
                 }
                 
+                // Handle optional chaining safely
                 const content = row.message && row.message.content ? row.message.content : "No content";
                 const type = row.message && row.message.type ? row.message.type : "unknown";
 
-                if (type !== 'human' && type !== 'ai') return; 
+                // --- FILTER LOGIC ---
+                // 1. Strict Type Check: Only allow 'human' and 'ai'
+                if (type !== 'human' && type !== 'ai') {
+                    return; 
+                }
 
+                // 2. Strict Content Check (Blocking technical logs)
                 const lowerContent = content.toLowerCase();
                 if (
                     lowerContent.includes('calling supabase vector store') || 
                     lowerContent.includes('vector store') || 
                     lowerContent.includes('input log')
                 ) {
-                    return; 
+                    return; // Skip technical log messages
                 }
 
                 grouped[sId].messages.push({
@@ -130,20 +272,33 @@
                     raw: row
                 });
 
+                // Update preview only for valid human/ai messages
                 grouped[sId].preview = content;
                 grouped[sId].lastActive = row.created_at;
             });
 
+            // --- SORTING LOGIC ---
+            // Sort by Newest First (Descending Order)
             state.sessions = Object.values(grouped).sort((a, b) => {
                 const timeA = new Date(a.lastActive).getTime();
                 const timeB = new Date(b.lastActive).getTime();
-                if (!isNaN(timeA) && !isNaN(timeB)) return timeB - timeA;
-                return 0;
+                
+                // If valid timestamps, sort descending (Newest Top)
+                if (!isNaN(timeA) && !isNaN(timeB)) {
+                    return timeB - timeA;
+                }
+                
+                // Fallback: Use ID of the last message in the session
+                const idA = a.messages.length > 0 ? a.messages[a.messages.length - 1].id : 0;
+                const idB = b.messages.length > 0 ? b.messages[b.messages.length - 1].id : 0;
+                return idB - idA;
             });
         }
 
+        // Render the Left Sidebar
         function renderSidebar() {
             const container = document.getElementById('sessionList');
+            if (!container) return;
             container.innerHTML = '';
 
             const filtered = state.sessions.filter(s => 
@@ -151,7 +306,11 @@
             );
 
             if (filtered.length === 0) {
-                container.innerHTML = '<div class="p-4 text-center text-slate-500 text-sm">No matches found.</div>';
+                if (state.rawData.length === 0) {
+                    container.innerHTML = '<div class="p-4 text-center text-slate-500 text-sm">No chats found in table.</div>';
+                } else {
+                    container.innerHTML = '<div class="p-4 text-center text-slate-500 text-sm">No matches found.</div>';
+                }
                 return;
             }
 
@@ -159,8 +318,10 @@
                 const isActive = state.activeSessionId === session.sessionId;
                 const el = document.createElement('div');
                 
+                // Tailwind classes
                 el.className = `p-4 border-b border-slate-800/50 cursor-pointer hover:bg-[#1f2937] transition-all relative ${isActive ? 'bg-[#1f2937] border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`;
                 
+                // Format date nicely
                 const dateObj = new Date(session.lastActive);
                 const timeString = !isNaN(dateObj) ? dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
@@ -186,23 +347,36 @@
             });
         }
 
+        // Helper to format text (Bold, etc.)
         function formatMessageContent(text) {
             if (!text) return '';
-            let safeText = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            
+            // 1. Basic HTML Escape to prevent XSS
+            let safeText = text.replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;");
+            
+            // 2. Bold: **text** -> <b>text</b>
             safeText = safeText.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+            
+            // 3. Italic: *text* -> <i>text</i>
             safeText = safeText.replace(/\*(.*?)\*/g, '<i>$1</i>');
+            
             return safeText;
         }
 
+        // Render the Main Chat Area
         function renderChat(sessionId) {
             const session = state.sessions.find(s => s.sessionId === sessionId);
             if (!session) return;
 
+            // Toggle UI Elements
             const emptyState = document.getElementById('emptyState');
             const messagesContainer = document.getElementById('messagesContainer');
             const chatHeader = document.getElementById('chatHeader');
             const inputArea = document.getElementById('inputArea');
 
+            // Safely toggle visibility
             if (emptyState) emptyState.classList.add('hidden');
             if (messagesContainer) messagesContainer.classList.remove('hidden');
             
@@ -212,22 +386,29 @@
             }
             if (inputArea) inputArea.classList.remove('hidden');
 
+            // Update Header
             document.getElementById('headerSessionId').innerText = session.sessionId;
-            messagesContainer.innerHTML = '';
 
+            // Render Messages
+            messagesContainer.innerHTML = ''; // Clear current messages
+
+            // 🔴 STANDARD ORDER: Oldest first, Newest last (so newest is at the bottom)
             session.messages.forEach(msg => {
                 const isAgent = msg.sender === 'ai';
+                
+                // Extract Time
                 const dateObj = new Date(msg.raw.created_at);
                 const timeString = !isNaN(dateObj) ? dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
                 const msgEl = document.createElement('div');
+                
                 msgEl.className = `flex w-full ${isAgent ? 'justify-end' : 'justify-start'} animate-fade-in mb-1`;
                 
                 msgEl.innerHTML = `
                     <div class="relative max-w-[85%] md:max-w-[70%] w-fit px-3 py-1.5 shadow-sm rounded-xl text-sm leading-relaxed break-words ${
                             isAgent 
-                                ? 'bg-[#005c4b] text-white rounded-tr-none'
-                                : 'bg-[#202c33] text-slate-100 rounded-tl-none'
+                                ? 'bg-[#005c4b] text-white rounded-tr-none'  // Dark Green
+                                : 'bg-[#202c33] text-slate-100 rounded-tl-none' // Dark Gray
                         }">
                         <div class="flex flex-wrap items-end gap-x-3 gap-y-0">
                             <span class="whitespace-pre-wrap">${formatMessageContent(msg.text)}</span>
@@ -235,13 +416,20 @@
                         </div>
                     </div>
                 `;
+                
                 messagesContainer.appendChild(msgEl);
             });
 
+            // Scroll to BOTTOM to show the newest message
             messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            
+            // Re-initialize icons for new elements
             lucide.createIcons();
         }
 
         // Start the app
         init();
+
     </script>
+</body>
+</html>

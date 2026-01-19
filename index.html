@@ -1,0 +1,247 @@
+<script>
+        // --- CONFIGURATION ---
+        // 🔴 Variables will be loaded dynamically from Vercel
+        let SUPABASE_URL = null;
+        let SUPABASE_KEY = null;
+        
+        const TABLE_NAME = 'n8n_chat_histories'; 
+
+        // --- STATE ---
+        let state = {
+            rawData: [],
+            sessions: [],
+            activeSessionId: null,
+            searchTerm: ''
+        };
+
+        let sbClient = null;
+
+        async function init() {
+            lucide.createIcons();
+            const sessionList = document.getElementById('sessionList');
+
+            try {
+                // 🟢 STEP 1: Fetch Credentials securely from our Vercel API
+                const response = await fetch('/api/secrets');
+                
+                if (!response.ok) {
+                    throw new Error('Failed to load credentials');
+                }
+
+                const keys = await response.json();
+                SUPABASE_URL = keys.SUPABASE_URL;
+                SUPABASE_KEY = keys.SUPABASE_KEY;
+
+                // Initialize Client
+                const { createClient } = window.supabase;
+                sbClient = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+                // 2. Fetch Initial Data
+                await fetchHistory();
+
+                // 3. Subscribe to Realtime Updates
+                subscribeToChanges();
+
+                // 4. Setup Search Listener
+                document.getElementById('searchInput').addEventListener('input', (e) => {
+                    state.searchTerm = e.target.value.toLowerCase();
+                    renderSidebar();
+                });
+
+            } catch (err) {
+                console.error("Initialization Error:", err);
+                sessionList.innerHTML = `
+                    <div class="p-6 text-center text-red-400 text-sm border border-red-900/50 m-4 rounded bg-red-900/10">
+                        <strong>Connection Failed</strong><br>
+                        Could not load secure keys. Check Vercel Environment Variables.
+                    </div>`;
+            }
+        }
+
+        // Fetch all existing rows
+        async function fetchHistory() {
+            const { data, error } = await sbClient
+                .from(TABLE_NAME)
+                .select('*')
+                .order('id', { ascending: true });
+
+            if (error) {
+                console.error('Error fetching data:', error);
+                document.getElementById('sessionList').innerHTML = '<div class="p-4 text-center text-red-400 text-sm">Failed to load data.</div>';
+                return;
+            }
+
+            state.rawData = data || [];
+            processData();
+            renderSidebar();
+        }
+
+        // Listen for new rows (Realtime)
+        function subscribeToChanges() {
+            sbClient
+                .channel('public:' + TABLE_NAME)
+                .on('postgres_changes', { event: 'INSERT', schema: 'public', table: TABLE_NAME }, (payload) => {
+                    // console.log('New message received!', payload.new); // Optional: Comment out for cleaner logs
+                    state.rawData.push(payload.new);
+                    
+                    processData();
+                    renderSidebar();
+                    
+                    if (state.activeSessionId === payload.new.session_id) {
+                        renderChat(state.activeSessionId);
+                    }
+                })
+                .subscribe();
+        }
+
+        // Group raw flat data into sessions
+        function processData() {
+            const grouped = {};
+            
+            state.rawData.forEach(row => {
+                const sId = row.session_id;
+                if (!grouped[sId]) {
+                    grouped[sId] = {
+                        sessionId: sId,
+                        messages: [],
+                        lastActive: row.created_at,
+                        preview: ''
+                    };
+                }
+                
+                const content = row.message && row.message.content ? row.message.content : "No content";
+                const type = row.message && row.message.type ? row.message.type : "unknown";
+
+                if (type !== 'human' && type !== 'ai') return; 
+
+                const lowerContent = content.toLowerCase();
+                if (
+                    lowerContent.includes('calling supabase vector store') || 
+                    lowerContent.includes('vector store') || 
+                    lowerContent.includes('input log')
+                ) {
+                    return; 
+                }
+
+                grouped[sId].messages.push({
+                    id: row.id,
+                    text: content,
+                    sender: type,
+                    raw: row
+                });
+
+                grouped[sId].preview = content;
+                grouped[sId].lastActive = row.created_at;
+            });
+
+            state.sessions = Object.values(grouped).sort((a, b) => {
+                const timeA = new Date(a.lastActive).getTime();
+                const timeB = new Date(b.lastActive).getTime();
+                if (!isNaN(timeA) && !isNaN(timeB)) return timeB - timeA;
+                return 0;
+            });
+        }
+
+        function renderSidebar() {
+            const container = document.getElementById('sessionList');
+            container.innerHTML = '';
+
+            const filtered = state.sessions.filter(s => 
+                s.sessionId.toLowerCase().includes(state.searchTerm)
+            );
+
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="p-4 text-center text-slate-500 text-sm">No matches found.</div>';
+                return;
+            }
+
+            filtered.forEach(session => {
+                const isActive = state.activeSessionId === session.sessionId;
+                const el = document.createElement('div');
+                
+                el.className = `p-4 border-b border-slate-800/50 cursor-pointer hover:bg-[#1f2937] transition-all relative ${isActive ? 'bg-[#1f2937] border-l-4 border-l-emerald-500' : 'border-l-4 border-l-transparent'}`;
+                
+                const dateObj = new Date(session.lastActive);
+                const timeString = !isNaN(dateObj) ? dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+                el.innerHTML = `
+                    <div class="flex justify-between items-start mb-1">
+                        <span class="font-mono text-sm truncate w-32 font-semibold ${isActive ? 'text-emerald-400' : 'text-slate-300'}">
+                            ${session.sessionId.slice(0, 12)}...
+                        </span>
+                        <span class="text-[10px] text-slate-500 bg-slate-800 px-1.5 py-0.5 rounded">${timeString}</span>
+                    </div>
+                    <p class="text-slate-400 text-xs truncate font-light opacity-80">
+                        ${session.preview}
+                    </p>
+                `;
+
+                el.onclick = () => {
+                    state.activeSessionId = session.sessionId;
+                    renderSidebar(); 
+                    renderChat(session.sessionId);
+                };
+
+                container.appendChild(el);
+            });
+        }
+
+        function formatMessageContent(text) {
+            if (!text) return '';
+            let safeText = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            safeText = safeText.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+            safeText = safeText.replace(/\*(.*?)\*/g, '<i>$1</i>');
+            return safeText;
+        }
+
+        function renderChat(sessionId) {
+            const session = state.sessions.find(s => s.sessionId === sessionId);
+            if (!session) return;
+
+            const emptyState = document.getElementById('emptyState');
+            const messagesContainer = document.getElementById('messagesContainer');
+            const chatHeader = document.getElementById('chatHeader');
+            const inputArea = document.getElementById('inputArea');
+
+            if (emptyState) emptyState.classList.add('hidden');
+            if (messagesContainer) messagesContainer.classList.remove('hidden');
+            
+            if (chatHeader) {
+                chatHeader.classList.remove('hidden');
+                chatHeader.classList.add('flex');
+            }
+            if (inputArea) inputArea.classList.remove('hidden');
+
+            document.getElementById('headerSessionId').innerText = session.sessionId;
+            messagesContainer.innerHTML = '';
+
+            session.messages.forEach(msg => {
+                const isAgent = msg.sender === 'ai';
+                const dateObj = new Date(msg.raw.created_at);
+                const timeString = !isNaN(dateObj) ? dateObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+                const msgEl = document.createElement('div');
+                msgEl.className = `flex w-full ${isAgent ? 'justify-end' : 'justify-start'} animate-fade-in mb-1`;
+                
+                msgEl.innerHTML = `
+                    <div class="relative max-w-[85%] md:max-w-[70%] w-fit px-3 py-1.5 shadow-sm rounded-xl text-sm leading-relaxed break-words ${
+                            isAgent 
+                                ? 'bg-[#005c4b] text-white rounded-tr-none'
+                                : 'bg-[#202c33] text-slate-100 rounded-tl-none'
+                        }">
+                        <div class="flex flex-wrap items-end gap-x-3 gap-y-0">
+                            <span class="whitespace-pre-wrap">${formatMessageContent(msg.text)}</span>
+                            <span class="text-[10px] opacity-60 ml-auto -mb-1 min-w-fit pt-1">${timeString}</span>
+                        </div>
+                    </div>
+                `;
+                messagesContainer.appendChild(msgEl);
+            });
+
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            lucide.createIcons();
+        }
+
+        // Start the app
+        init();
+    </script>
